@@ -1411,14 +1411,7 @@ class _KioskScreenState extends State<KioskScreen>
     // A custom page's prefers-color-scheme answers with the kiosk's light
     // or dark (PageStateManager.pageDark), for matchMedia and its CSS. Acts
     // only on custom pages; swapped live by BrowserManager.setCustomPageDark.
-    UserScript(
-      groupName: BrowserManager.customPageSchemeGroup,
-      source: customPageColorSchemeJs(
-        dark: c.pageState.pageDark.value,
-        origins: c.browser.customPageOrigins,
-      ),
-      injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-    ),
+    c.browser.customPageSchemeScript(c.pageState.pageDark.value),
     // Home Assistant's light or dark on this device only, never through the
     // user's profile (issue #1101). Acts only on Home Assistant pages;
     // swapped live by BrowserManager.setHaDark.
@@ -3585,6 +3578,8 @@ class _OverlayWebViewState extends State<_OverlayWebView> {
     super.initState();
     if (_isMusicAssistant) {
       widget.container.homeAssistant.dashboardDark.addListener(_darkChanged);
+    } else {
+      widget.container.pageState.pageDark.addListener(_pageDarkChanged);
     }
     _settingsSub = widget.container.bus.on<SettingChanged>().listen((e) {
       // A new render scale makes a new view: the page loads again at the
@@ -3619,6 +3614,19 @@ class _OverlayWebViewState extends State<_OverlayWebView> {
     if (dark == null) return;
     unawaited(
       _controller?.evaluateJavascript(source: colorSchemeSetJs(dark: dark)),
+    );
+  }
+
+  /// The kiosk went light or dark: a custom page open here follows, as in
+  /// the dashboard WebView (issue #2294).
+  void _pageDarkChanged() {
+    final controller = _controller;
+    if (controller == null) return;
+    unawaited(
+      widget.container.browser.applyCustomPageDark(
+        controller,
+        widget.container.pageState.pageDark.value,
+      ),
     );
   }
 
@@ -3670,6 +3678,7 @@ class _OverlayWebViewState extends State<_OverlayWebView> {
     _retry?.cancel();
     _settingsSub?.cancel();
     widget.container.homeAssistant.dashboardDark.removeListener(_darkChanged);
+    widget.container.pageState.pageDark.removeListener(_pageDarkChanged);
     super.dispose();
   }
 
@@ -3705,9 +3714,16 @@ class _OverlayWebViewState extends State<_OverlayWebView> {
   /// session instead of asking again (discussion #225).
   UnmodifiableListView<UserScript>? get _seedScripts {
     final own = _ownSeedScripts;
-    if (!_filtered && _renderScale >= 1) return own;
+    final customPage = !_isMusicAssistant;
+    if (!customPage && !_filtered && _renderScale >= 1) return own;
     return UnmodifiableListView([
       ...?own,
+      // A custom page opened here answers prefers-color-scheme with the
+      // kiosk's light or dark, as in the dashboard WebView (issue #2294).
+      if (customPage)
+        widget.container.browser.customPageSchemeScript(
+          widget.container.pageState.pageDark.value,
+        ),
       // The URL Filter's rules for external pages, which keep a page's
       // own routing (pushState) off the blocked addresses.
       if (_filtered)

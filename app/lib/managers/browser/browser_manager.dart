@@ -2280,6 +2280,14 @@ class BrowserManager extends Manager with WidgetsBindingObserver {
   /// `prefers-color-scheme` (see customPageColorSchemeJs).
   static const customPageSchemeGroup = 'ks-custom-page-scheme';
 
+  /// The document-start script that starts a custom page light or dark. It
+  /// does nothing on any other page.
+  UserScript customPageSchemeScript(bool dark) => UserScript(
+    groupName: customPageSchemeGroup,
+    source: customPageColorSchemeJs(dark: dark, origins: customPageOrigins),
+    injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+  );
+
   /// A custom page's `prefers-color-scheme` follows [dark] from now on:
   /// the page on screen flips at once, and the document-start script is
   /// swapped so the next page starts on it too. Called again when the pages
@@ -2287,24 +2295,30 @@ class BrowserManager extends Manager with WidgetsBindingObserver {
   Future<void> setCustomPageDark(bool dark) async {
     final controller = _controller;
     if (controller == null) return;
+    await applyCustomPageDark(controller, dark);
+  }
+
+  /// [setCustomPageDark] for the WebView behind [controller]: the dashboard's
+  /// or the page overlay's (issue #2294).
+  Future<void> applyCustomPageDark(
+    InAppWebViewController controller,
+    bool dark,
+  ) async {
     try {
       await controller.removeUserScriptsByGroupName(
         groupName: customPageSchemeGroup,
       );
-      await controller.addUserScript(
-        userScript: UserScript(
-          groupName: customPageSchemeGroup,
-          source: customPageColorSchemeJs(
-            dark: dark,
-            origins: customPageOrigins,
-          ),
-          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-        ),
-      );
+      await controller.addUserScript(userScript: customPageSchemeScript(dark));
     } catch (e) {
       log.debug(name, 'custom page color scheme not swapped: $e');
     }
-    await runJs(colorSchemeSetJs(dark: dark));
+    try {
+      await controller
+          .evaluateJavascript(source: colorSchemeSetJs(dark: dark))
+          .timeout(javaScriptTimeout);
+    } catch (e) {
+      log.debug(name, 'custom page color scheme not applied: $e');
+    }
   }
 
   /// The document-start script group that sets the Home Assistant
