@@ -165,7 +165,7 @@ Go2RTC cameras play over MJPEG as well, from Go2RTC's own stream (`/api/stream.m
 
 ## Performance
 
-To optimize resources, the camera player is only created when a view is actually visible on screen. Cameras play natively through the device's own decoders, with no WebView, which saves hundreds of megabytes of memory on a grid. Camera audio is completely ignored during negotiation unless [sound is explicitly enabled](#sound) for a single camera, and any hidden cameras in a grid are immediately disconnected when you tap to focus on one. If the camera view is hidden for more than ten seconds (like when the screen turns off), the app releases the streams entirely to save power. They will instantly reconnect the moment the screen turns back on.
+To optimize resources, the camera player is only created when a view is actually visible on screen. Cameras play natively through the device's own decoders, with no WebView, which saves hundreds of megabytes of memory on a grid. Direct Go2RTC and WHEP streams leave camera audio out during negotiation unless [sound is explicitly enabled](#sound) for a single camera, while Home Assistant WebRTC streams keep their audio track disabled unless sound is enabled. Hidden cameras in a grid are immediately disconnected when you tap to focus on one. If the camera view is hidden for more than ten seconds (like when the screen turns off), the app releases the streams entirely to save power. They will instantly reconnect the moment the screen turns back on.
 
 While a camera view is open, the dashboard under it is paused. The app stops drawing it and a native dashboard's own Camera cards stop playing, so the device only works on the cameras you are looking at. The dashboard picks up where it was when the view closes.
 

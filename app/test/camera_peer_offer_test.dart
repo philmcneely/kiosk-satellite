@@ -14,6 +14,9 @@ class _Platform {
   /// channel.
   final asked = <String>[];
 
+  /// The tracks enabled or disabled, as `<kind>:<enabled>`.
+  final trackEnableCalls = <String>[];
+
   /// The tracks disabled, by kind.
   final silenced = <String>[];
 
@@ -115,6 +118,7 @@ class _Platform {
             ],
           };
         case 'mediaStreamTrackSetEnable':
+          trackEnableCalls.add('${args['trackId']}:${args['enabled']}');
           if (args['enabled'] == false) silenced.add('${args['trackId']}');
       }
       return null;
@@ -133,16 +137,17 @@ class _Platform {
 
 /// One camera that answers every offer with its picture and its sound.
 class _Cameras implements KioskCameras {
-  _Cameras(this.config);
+  _Cameras(this.config, {this.source = 'ha:camera.cam'});
 
   final Map<String, Object?>? config;
+  final String? source;
   final offers = <String>[];
 
   @override
   List<({String id, String name})> get list => const [(id: 'cam', name: 'Cam')];
 
   @override
-  String? sourceOf(String id) => 'ha:camera.cam';
+  String? sourceOf(String id) => source;
 
   @override
   List<String> transports(String id) => const ['webrtc'];
@@ -201,8 +206,10 @@ void main() {
   Future<void> connect(
     Map<String, Object?>? config, {
     required bool audio,
+    String? source = 'ha:camera.cam',
+    Future<void> Function(CameraPeer peer)? beforeClose,
   }) async {
-    final cameras = _Cameras(config);
+    final cameras = _Cameras(config, source: source);
     final failures = <CameraPeerFailure>[];
     final peer = CameraPeer(
       cameras: cameras,
@@ -221,6 +228,7 @@ void main() {
     expect(cameras.offers, ['the offer']);
     expect(platform.answered, isTrue);
     platform.answered = false;
+    if (beforeClose != null) await beforeClose(peer);
     await peer.close();
   }
 
@@ -253,13 +261,61 @@ void main() {
     expect(platform.silenced, isEmpty);
   });
 
-  test('a camera that names none keeps its offer', () async {
-    await connect(const {'iceServers': <Object?>[]}, audio: false);
+  test('a Home Assistant camera without a data channel is offered sound '
+      'then picture, silenced when muted', () async {
+    await connect(
+      const {
+        'iceServers': [
+          {'urls': 'stun:stun.arlo.example:3478'},
+        ],
+      },
+      audio: false,
+      beforeClose: (peer) async {
+        // Resuming after a voice turn must not unmute a silent tile.
+        await peer.muteSound(false);
+      },
+    );
+    expect(platform.asked, ['audio', 'video']);
+    expect(platform.silenced, ['audio']);
+    expect(platform.trackEnableCalls, ['audio:false']);
+
+    platform.asked.clear();
+    platform.silenced.clear();
+    platform.trackEnableCalls.clear();
+    await connect(
+      null,
+      audio: true,
+      beforeClose: (peer) async {
+        await peer.muteSound(true);
+        await peer.muteSound(false);
+      },
+    );
+    expect(platform.asked, ['audio', 'video']);
+    expect(platform.trackEnableCalls, ['audio:false', 'audio:true']);
+  });
+
+  test('a direct Go2RTC or WHEP camera leaves sound out when muted and '
+      'puts sound first when playing with sound', () async {
+    await connect(
+      null,
+      audio: false,
+      source: 'go2rtc:http://go2rtc:1984/front_door',
+    );
     expect(platform.asked, ['video']);
     expect(platform.silenced, isEmpty);
+
     platform.asked.clear();
-    await connect(null, audio: true);
-    expect(platform.asked, ['video', 'audio']);
+    await connect(
+      null,
+      audio: true,
+      source: 'go2rtc:http://go2rtc:1984/front_door',
+    );
+    expect(platform.asked, ['audio', 'video']);
+    expect(platform.silenced, isEmpty);
+
+    platform.asked.clear();
+    await connect(null, audio: false, source: 'whep:http://cam.local/whep');
+    expect(platform.asked, ['video']);
     expect(platform.silenced, isEmpty);
   });
 

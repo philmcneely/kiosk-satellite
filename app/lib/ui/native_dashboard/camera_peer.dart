@@ -208,19 +208,21 @@ class CameraPeer {
               direction: TransceiverDirection.RecvOnly,
             ),
           );
-      // A camera that names a data channel gets the offer Home Assistant's
-      // own player makes: the sound, the picture and the data channel, in
-      // that order. Google takes no other for a Nest camera. The sound is
-      // then in the offer whether or not it plays here.
+      // Home Assistant's own player always offers sound then picture and adds
+      // a data channel after them when the camera names one. Google takes no
+      // other order for a Nest camera and integrations such as Aarlo answer
+      // with sound first whether or not sound plays here. Direct Go2RTC and
+      // WHEP streams leave sound out when muted so a grid does not ask for
+      // every camera's audio and Go2RTC still refuses a JPEG stream instead
+      // of answering with its sound alone.
       final channel = cameraDataChannel(config);
-      if (channel != null) await receive(RTCRtpMediaType.RTCRtpMediaTypeAudio);
+      final ha = cameras.sourceOf(cameraId)?.startsWith('ha:') ?? false;
+      final offerAudio = audio || ha || channel != null;
+      if (offerAudio) await receive(RTCRtpMediaType.RTCRtpMediaTypeAudio);
       final video = await receive(RTCRtpMediaType.RTCRtpMediaTypeVideo);
       // H.265 out of the offer unless Settings > Cameras allows it, as the
       // camera view does: the server then sends H.264 or says it cannot.
       if (!cameras.allowH265) await _withoutH265(video);
-      if (channel == null && audio) {
-        await receive(RTCRtpMediaType.RTCRtpMediaTypeAudio);
-      }
       // Nothing is sent on the channel. It only has to be in the offer.
       if (channel != null) {
         await pc.createDataChannel(channel, RTCDataChannelInit());
@@ -289,7 +291,7 @@ class CameraPeer {
       step('remote');
       // Sound that was asked for only to make the offer whole stays
       // silent. Nothing has arrived yet: the connection is not up.
-      if (channel != null && !audio) await _playSound(pc, false);
+      if (offerAudio && !audio) await _playSound(pc, false);
       pc.onIceConnectionState = (state) {
         if (state == RTCIceConnectionState.RTCIceConnectionStateConnected &&
             !steps.any((s) => s.startsWith('connected'))) {
