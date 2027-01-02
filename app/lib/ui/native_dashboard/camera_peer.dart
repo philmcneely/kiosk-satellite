@@ -211,13 +211,13 @@ class CameraPeer {
       // Home Assistant's own player always offers sound then picture and adds
       // a data channel after them when the camera names one. Google takes no
       // other order for a Nest camera and integrations such as Aarlo answer
-      // with sound first whether or not sound plays here. Direct Go2RTC and
-      // WHEP streams leave sound out when muted so a grid does not ask for
-      // every camera's audio and Go2RTC still refuses a JPEG stream instead
-      // of answering with its sound alone.
+      // with sound first whether or not sound plays here. Every other camera
+      // leaves sound out when muted: a silent track still keeps an audio
+      // output running on this device and can start a transcode on the
+      // server.
       final channel = cameraDataChannel(config);
-      final ha = cameras.sourceOf(cameraId)?.startsWith('ha:') ?? false;
-      final offerAudio = audio || ha || channel != null;
+      final offerAudio =
+          audio || channel != null || answersForItself(cameras, cameraId);
       if (offerAudio) await receive(RTCRtpMediaType.RTCRtpMediaTypeAudio);
       final video = await receive(RTCRtpMediaType.RTCRtpMediaTypeVideo);
       // H.265 out of the offer unless Settings > Cameras allows it, as the
@@ -594,6 +594,17 @@ String? cameraDataChannel(Map<String, Object?>? config) =>
       final String name when name.isNotEmpty => name,
       _ => null,
     };
+
+/// Whether the integration behind camera [id] answers WebRTC offers itself,
+/// as Aarlo and Nest do, instead of Home Assistant's Go2RTC. Home Assistant
+/// reports HLS next to WebRTC for a camera its Go2RTC plays and WebRTC alone
+/// for these. A camera whose stream types are unknown counts as one Go2RTC
+/// plays.
+bool answersForItself(KioskCameras cameras, String id) {
+  if (!(cameras.sourceOf(id)?.startsWith('ha:') ?? false)) return false;
+  final transports = cameras.transports(id);
+  return transports.contains('webrtc') && !transports.contains('hls');
+}
 
 /// Why a [CameraPeer] gave up.
 class CameraPeerFailure {

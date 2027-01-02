@@ -137,10 +137,15 @@ class _Platform {
 
 /// One camera that answers every offer with its picture and its sound.
 class _Cameras implements KioskCameras {
-  _Cameras(this.config, {this.source = 'ha:camera.cam'});
+  _Cameras(
+    this.config, {
+    this.source = 'ha:camera.cam',
+    this.ways = const ['webrtc', 'mjpeg'],
+  });
 
   final Map<String, Object?>? config;
   final String? source;
+  final List<String> ways;
   final offers = <String>[];
 
   @override
@@ -150,7 +155,7 @@ class _Cameras implements KioskCameras {
   String? sourceOf(String id) => source;
 
   @override
-  List<String> transports(String id) => const ['webrtc'];
+  List<String> transports(String id) => ways;
 
   @override
   Future<Map<String, Object?>?> rtcConfig(String id) async => config;
@@ -207,9 +212,10 @@ void main() {
     Map<String, Object?>? config, {
     required bool audio,
     String? source = 'ha:camera.cam',
+    List<String> ways = const ['webrtc', 'mjpeg'],
     Future<void> Function(CameraPeer peer)? beforeClose,
   }) async {
-    final cameras = _Cameras(config, source: source);
+    final cameras = _Cameras(config, source: source, ways: ways);
     final failures = <CameraPeerFailure>[];
     final peer = CameraPeer(
       cameras: cameras,
@@ -261,7 +267,7 @@ void main() {
     expect(platform.silenced, isEmpty);
   });
 
-  test('a Home Assistant camera without a data channel is offered sound '
+  test('a camera whose integration answers for itself is offered sound '
       'then picture, silenced when muted', () async {
     await connect(
       const {
@@ -294,6 +300,24 @@ void main() {
     expect(platform.trackEnableCalls, ['audio:false', 'audio:true']);
   });
 
+  test('a camera Home Assistant plays through its Go2RTC leaves sound out '
+      'when muted and puts sound first when playing with sound', () async {
+    for (final ways in const [
+      ['webrtc', 'hls', 'mjpeg'],
+      ['hls', 'webrtc', 'mjpeg'],
+    ]) {
+      platform.asked.clear();
+      await connect(null, audio: false, ways: ways);
+      expect(platform.asked, ['video']);
+      expect(platform.trackEnableCalls, isEmpty);
+    }
+
+    platform.asked.clear();
+    await connect(null, audio: true, ways: const ['webrtc', 'hls', 'mjpeg']);
+    expect(platform.asked, ['audio', 'video']);
+    expect(platform.silenced, isEmpty);
+  });
+
   test('a direct Go2RTC or WHEP camera leaves sound out when muted and '
       'puts sound first when playing with sound', () async {
     await connect(
@@ -314,7 +338,12 @@ void main() {
     expect(platform.silenced, isEmpty);
 
     platform.asked.clear();
-    await connect(null, audio: false, source: 'whep:http://cam.local/whep');
+    await connect(
+      null,
+      audio: false,
+      source: 'whep:http://cam.local/whep',
+      ways: const ['webrtc'],
+    );
     expect(platform.asked, ['video']);
     expect(platform.silenced, isEmpty);
   });
